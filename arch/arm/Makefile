@@ -13,7 +13,8 @@
 # Ensure linker flags are correct
 LDFLAGS		:=
 
-ifeq ($(CONFIG_BUILD_ARM64_DT_OVERLAY),y)
+# The base dtb must carry __symbols__ so the bootloader can apply the dtbo.
+ifneq ($(CONFIG_BUILD_ARM64_DT_OVERLAY)$(CONFIG_ARCH_SDM429),)
 export DTC_FLAGS := -@
 endif
 
