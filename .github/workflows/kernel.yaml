@@ -58,7 +58,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gcc-9-arm-linux-gnueabihf binutils-arm-linux-gnueabihf \
-            bc bison flex libssl-dev cpio kmod zip python3 ccache git
+            bc bison flex libssl-dev cpio kmod zip python3 ccache git \
+            device-tree-compiler
 
       - name: Restore ccache
         uses: actions/cache@v4
@@ -78,6 +79,7 @@ jobs:
             CROSS_COMPILE=$CROSS_COMPILE \
             CC="ccache ${CROSS_COMPILE}gcc-9" \
             HOSTCFLAGS=-fcommon \
+            DTC_EXT=/usr/bin/dtc \
             CONFIG_NO_ERROR_ON_MISMATCH=y
           ccache -s
 
