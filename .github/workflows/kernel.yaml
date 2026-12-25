@@ -58,7 +58,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gcc-9-arm-linux-gnueabihf binutils-arm-linux-gnueabihf \
-            bc bison flex libssl-dev cpio kmod zip python3 ccache git \
+            bc bison flex libssl-dev cpio kmod python3 ccache git \
             device-tree-compiler
 
       - name: Restore ccache
@@ -95,72 +95,44 @@ jobs:
           find dist/modules -type l -delete
           strings $OUT_DIR/vmlinux | grep -m1 "Linux version" | tee dist/version.txt
 
-      - name: Package AnyKernel3 zip
+      - name: Build boot.img
         run: |
-          git clone --depth=1 https://github.com/osm0sis/AnyKernel3 ak3
-          rm -rf ak3/.git ak3/.github ak3/modules ak3/patch ak3/ramdisk ak3/README.md
-          cat > ak3/anykernel.sh <<'AK3'
-          ### AnyKernel3 Ramdisk Mod Script
-          properties() { '
-          kernel.string=TicWatch Pro 3 (rover/rubyfish) kernel
-          do.devicecheck=0
-          do.modules=0
-          do.systemless=1
-          do.cleanup=1
-          do.cleanuponabort=0
-          '; }
+          if grep -q '^CONFIG_MODULE_SIG_FORCE=y' dist/kernel.config; then
+            echo "::error::CONFIG_MODULE_SIG_FORCE blocks the stock audio modules"
+            exit 1
+          fi
+          IMG="pentwatch-boot-rubyfish-$(date +%Y%m%d-%H%M).img"
+          python3 scripts/make_boot_img.py dist/zImage-dtb "dist/$IMG"
+          echo "IMG=$IMG" >> "$GITHUB_ENV"
+          echo "IMG_SHA256=$(sha256sum "dist/$IMG" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "TAG=build-${{ github.run_number }}$LOCALVERSION" >> "$GITHUB_ENV"
+          echo "KVER=$(cat dist/version.txt)" >> "$GITHUB_ENV"
 
-          BLOCK=boot;
-          IS_SLOT_DEVICE=auto;
-          RAMDISK_COMPRESSION=auto;
-          PATCH_VBMETA_FLAG=auto;
-
-          . tools/ak3-core.sh;
-
-          split_boot;
-          flash_boot;
-          AK3
-          cp dist/zImage-dtb ak3/
-          (cd ak3 && zip -r9 "../dist/AnyKernel3-ticwatch-pro3-$(date +%Y%m%d-%H%M).zip" . -x '*.placeholder')
-
-      - name: Repack stock boot.img (only if stock/boot.img exists)
-        if: hashFiles('stock/boot.img') != ''
-        run: |
-          git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg mkbootimg
-          python3 mkbootimg/unpack_bootimg.py --boot_img stock/boot.img \
-            --out unpacked --format=mkbootimg > mkbootimg.args
-          ARGS=$(sed "s#--kernel [^ ]*#--kernel dist/zImage-dtb#" mkbootimg.args)
-          eval python3 mkbootimg/mkbootimg.py $ARGS --output dist/boot.img
-          ls -l dist/boot.img
-
+      # Everything else (dtbs, config, modules) stays here for debugging
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ticwatch-pro3-kernel-${{ github.run_number }}
           path: dist/
 
-      - name: Prepare release files
-        if: github.event_name != 'workflow_dispatch' || inputs.release
-        run: |
-          mkdir -p release
-          cp dist/AnyKernel3-*.zip dist/zImage-dtb dist/dtbs/*.dtb dist/kernel.config release/
-          [ -f dist/boot.img ] && cp dist/boot.img release/ || true
-          tar -czf release/modules.tar.gz -C dist/modules lib
-          echo "TAG=build-${{ github.run_number }}$LOCALVERSION" >> "$GITHUB_ENV"
-          echo "KVER=$(cat dist/version.txt)" >> "$GITHUB_ENV"
-
       - name: Publish release
         if: github.event_name != 'workflow_dispatch' || inputs.release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
-          name: TicWatch Pro 3 kernel ${{ env.TAG }}
+          name: PentWatch kernel ${{ env.TAG }}
           target_commitish: ${{ github.sha }}
+          fail_on_unmatched_files: true
           body: |
             ${{ env.KVER }}
 
-            - AnyKernel3-*.zip: flash from TWRP (Install)
-            - zImage-dtb: raw kernel with rover and rubyfish dtbs appended
-            - boot.img: only present when stock/boot.img is in the repo
-            - modules.tar.gz: kernel modules, only valid with this exact build
-          files: release/*
+            **TicWatch Pro 3 Ultra GPS (rubyfish) only.** Requires an unlocked
+            bootloader. Keep a copy of your stock boot.img before flashing.
+
+            ```
+            fastboot flash boot ${{ env.IMG }}
+            fastboot reboot
+            ```
+
+            SHA-256: `${{ env.IMG_SHA256 }}`
+          files: dist/${{ env.IMG }}

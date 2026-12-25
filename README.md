@@ -15,8 +15,28 @@ make -j$(nproc) O=out ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- \
   CC=arm-linux-gnueabihf-gcc-9 HOSTCFLAGS=-fcommon CONFIG_NO_ERROR_ON_MISMATCH=y
 ```
 
-GitHub Actions: `.github/workflows/build-kernel.yml`. Put the stock `boot.img`
-at `stock/boot.img` to also get a repacked `boot.img`.
+Add `DTC_EXT=/usr/bin/dtc` (package `device-tree-compiler`): the in-tree dtc
+cannot emit the `__symbols__` node that the stock dtbo needs.
+
+GitHub Actions: `.github/workflows/kernel.yaml` builds the kernel and publishes
+a single flashable `pentwatch-boot-rubyfish-*.img` in Releases. Dtbs, config and
+modules are kept in the run artifacts.
+
+To build the image by hand:
+
+```
+python3 scripts/make_boot_img.py out/arch/arm/boot/zImage-dtb boot.img
+```
+
+## Install
+
+Only for the TicWatch Pro 3 Ultra GPS (`rubyfish`) with an unlocked bootloader.
+Keep a copy of the stock `boot.img` to go back.
+
+```
+fastboot flash boot pentwatch-boot-rubyfish-*.img
+fastboot reboot
+```
 
 ## Local changes vs. upstream source
 
